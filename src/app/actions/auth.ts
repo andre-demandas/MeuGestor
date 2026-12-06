@@ -111,7 +111,29 @@ export async function registerCompanyAction(
     .single();
 
   if (companyErr || !company) {
-    return { error: "Não foi possível cadastrar a empresa. Tente novamente." };
+    console.error("registerCompanyAction companyErr:", companyErr);
+    const msg = companyErr?.message?.toLowerCase() ?? "";
+    if (msg.includes("row-level security") || companyErr?.code === "42501") {
+      return {
+        error:
+          "Permissão negada no Supabase: verifique se SUPABASE_SERVICE_ROLE_KEY na Vercel é a chave secreta (service_role / Secret key) e não a chave pública (anon).",
+      };
+    }
+    if (msg.includes("invalid api key") || msg.includes("jwt")) {
+      return {
+        error:
+          "Chave SUPABASE_SERVICE_ROLE_KEY inválida na Vercel. Copie novamente a chave service_role / Secret key no Supabase.",
+      };
+    }
+    if (companyErr?.code === "42P01" || companyErr?.code === "PGRST205") {
+      return {
+        error:
+          "Tabela 'companies' não encontrada neste projeto Supabase. Confira se o SQL foi rodado no mesmo projeto das chaves da Vercel.",
+      };
+    }
+    return {
+      error: `Não foi possível cadastrar a empresa (${companyErr?.code ?? "erro"}: ${companyErr?.message ?? "tente novamente"}).`,
+    };
   }
 
   // 2. Cria o usuário no Supabase Auth já confirmado
