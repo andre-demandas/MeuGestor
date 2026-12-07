@@ -29,14 +29,16 @@ export default async function NovaOrdemPage() {
       <div className="flex items-center gap-3">
         <Link
           href="/ordens"
-          className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600"
+          className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600"
         >
           <ArrowLeft className="w-4 h-4" />
         </Link>
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Nova Ordem de Serviço</h1>
+          <h1 className="text-2xl font-bold text-slate-900">
+            Lançar Pedido / Nova Reserva
+          </h1>
           <p className="text-sm text-slate-500">
-            Ao salvar, os dados alimentam automaticamente as Rotas, o CRM e o Financeiro.
+            Verifique a disponibilidade na data, registre o sinal de 50% e envie automaticamente para a agenda dos entregadores.
           </p>
         </div>
       </div>

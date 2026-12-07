@@ -15,6 +15,7 @@ import {
   CheckCircle2,
   Calendar,
   ArrowUpDown,
+  CalendarRange,
 } from "lucide-react";
 import { assignRouteAction, updateOrderStatusAction } from "@/app/actions/orders";
 import {
@@ -34,6 +35,7 @@ import {
 interface RoutesBoardProps {
   date: string;
   mode: "delivery" | "pickup";
+  viewMode: "dia" | "semana";
   orders: ServiceOrder[];
   drivers: Pick<Profile, "id" | "full_name" | "phone" | "role">[];
   currentProfile: Profile;
@@ -43,6 +45,7 @@ interface RoutesBoardProps {
 export function RoutesBoard({
   date,
   mode,
+  viewMode,
   orders,
   drivers,
   currentProfile,
@@ -56,15 +59,19 @@ export function RoutesBoard({
 
   const isDriverOnly = currentProfile.role === "driver";
 
-  function navigate(nextDate: string, nextMode: "delivery" | "pickup") {
-    router.push(`/rotas?data=${nextDate}&modo=${nextMode}`);
+  function navigate(
+    nextDate: string,
+    nextMode: "delivery" | "pickup",
+    nextView: "dia" | "semana" = viewMode
+  ) {
+    router.push(`/rotas?data=${nextDate}&modo=${nextMode}&visao=${nextView}`);
   }
 
   function shiftDate(days: number) {
     const d = new Date(`${date}T12:00:00`);
     d.setDate(d.getDate() + days);
     const next = d.toISOString().slice(0, 10);
-    navigate(next, mode);
+    navigate(next, mode, viewMode);
   }
 
   const visibleOrders = orders.filter((o) => {
@@ -76,7 +83,7 @@ export function RoutesBoard({
     return assignedId === driverFilter;
   });
 
-  // Agrupa ordens por entregador para o Romaneio de Carga Consolidado
+  // Agrupamento para o modo "dia" (por entregador + romaneio)
   const groupsMap = new Map<
     string,
     {
@@ -105,6 +112,15 @@ export function RoutesBoard({
   }
 
   const groups = Array.from(groupsMap.values());
+
+  // Agrupamento para o modo "semana" (por data da agenda)
+  const daysMap = new Map<string, ServiceOrder[]>();
+  for (const o of visibleOrders) {
+    const dKey = mode === "delivery" ? o.delivery_date : o.pickup_date;
+    if (!daysMap.has(dKey)) daysMap.set(dKey, []);
+    daysMap.get(dKey)!.push(o);
+  }
+  const dayGroups = Array.from(daysMap.entries());
 
   function handleAssign(orderId: string, driverId: string, routeOrder: number) {
     startTransition(async () => {
@@ -171,22 +187,228 @@ export function RoutesBoard({
     ].join("\n");
   }
 
+  function renderOrderCard(order: ServiceOrder) {
+    const statusMeta = ORDER_STATUS_META[order.status as OrderStatus];
+    const currentOrderNum =
+      mode === "delivery" ? order.delivery_route_order : order.pickup_route_order;
+    const currentDriverId =
+      (mode === "delivery" ? order.delivery_driver_id : order.pickup_driver_id) ??
+      "";
+    const driverObj =
+      mode === "delivery" ? order.delivery_driver : order.pickup_driver;
+    const timeStr = mode === "delivery" ? order.delivery_time : order.pickup_time;
+    const pendingAmount =
+      (!order.deposit_paid ? Number(order.deposit_amount) : 0) +
+      (!order.balance_paid ? Number(order.balance_amount) : 0);
+
+    return (
+      <div
+        key={order.id}
+        className="p-5 flex flex-col lg:flex-row lg:items-start justify-between gap-4"
+      >
+        <div className="space-y-2 flex-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center justify-center px-2.5 py-0.5 rounded-lg bg-slate-900 text-white text-xs font-bold">
+              Parada #{currentOrderNum}
+            </span>
+            <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-lg">
+              <Clock className="w-3 h-3" /> {timeStr}
+            </span>
+            <Link
+              href={`/ordens/${order.id}`}
+              className="font-bold text-indigo-700 hover:underline text-sm"
+            >
+              OS #{order.order_number}
+            </Link>
+            <span
+              className={`px-2.5 py-0.5 rounded-full text-xs font-medium border ${statusMeta.color}`}
+            >
+              {statusMeta.label}
+            </span>
+            {viewMode === "semana" && driverObj && (
+              <span className="text-xs text-slate-500">
+                • Entregador: <strong className="text-slate-700">{driverObj.full_name}</strong>
+              </span>
+            )}
+          </div>
+
+          <div className="text-sm font-semibold text-slate-900">
+            {order.customer?.name}{" "}
+            <span className="font-normal text-slate-500">
+              • {order.customer?.phone}
+            </span>
+          </div>
+
+          <div className="text-sm text-slate-700 flex items-start gap-1.5">
+            <MapPin className="w-4 h-4 text-rose-500 mt-0.5 shrink-0" />
+            <span>
+              {order.delivery_address}
+              {order.delivery_neighborhood
+                ? ` — ${order.delivery_neighborhood}`
+                : ""}
+              {order.delivery_city ? ` (${order.delivery_city})` : ""}
+              {order.delivery_reference && (
+                <span className="block text-xs text-slate-500">
+                  Ref: {order.delivery_reference}
+                </span>
+              )}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            {(order.items ?? []).map((item) => (
+              <span
+                key={item.id}
+                className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 text-xs font-medium"
+              >
+                {item.quantity}x {item.equipment_name}
+              </span>
+            ))}
+          </div>
+
+          {pendingAmount > 0 ? (
+            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
+              Receber no local: {formatCurrency(pendingAmount)}
+            </div>
+          ) : (
+            <div className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+              <CheckCircle2 className="w-3.5 h-3.5" /> Pagamento 100% quitado
+            </div>
+          )}
+        </div>
+
+        {/* Controles */}
+        <div className="flex flex-col gap-2.5 lg:w-72 shrink-0 no-print">
+          {!isDriverOnly && (
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+              <div className="text-[11px] font-semibold uppercase text-slate-500 flex items-center gap-1">
+                <ArrowUpDown className="w-3 h-3" /> Distribuir Rota
+              </div>
+              <div className="flex gap-2">
+                <select
+                  disabled={isPending}
+                  value={currentDriverId}
+                  onChange={(e) =>
+                    handleAssign(order.id, e.target.value, currentOrderNum)
+                  }
+                  className="flex-1 px-2 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                >
+                  <option value="">Sem entregador</option>
+                  {drivers.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.full_name}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min={1}
+                  max={99}
+                  disabled={isPending}
+                  defaultValue={currentOrderNum}
+                  onBlur={(e) => {
+                    const val = Number(e.target.value) || 1;
+                    if (val !== currentOrderNum) {
+                      handleAssign(order.id, currentDriverId, val);
+                    }
+                  }}
+                  title="Ordem da parada"
+                  className="w-14 px-2 py-1.5 rounded-lg border border-slate-300 text-xs bg-white text-center font-semibold"
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-2">
+            <a
+              href={buildMapsUrl(
+                order.delivery_address,
+                order.delivery_neighborhood,
+                order.delivery_city
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium"
+            >
+              <MapPin className="w-3.5 h-3.5 text-rose-500" /> Maps
+            </a>
+            <a
+              href={buildWhatsAppUrl(
+                order.customer?.phone,
+                `Olá ${order.customer?.name}, sou da ${company.name} e estou a caminho para a ${mode === "delivery" ? "entrega" : "retirada"} da OS #${order.order_number}!`
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-medium"
+            >
+              <Phone className="w-3.5 h-3.5" /> Cliente
+            </a>
+          </div>
+
+          <div className="flex gap-2">
+            {mode === "delivery" && order.status === "confirmada" && (
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => handleQuickStatus(order.id, "em_rota_entrega")}
+                className="flex-1 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold cursor-pointer"
+              >
+                Iniciar Entrega
+              </button>
+            )}
+            {mode === "delivery" &&
+              (order.status === "em_rota_entrega" ||
+                order.status === "confirmada") && (
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() => handleQuickStatus(order.id, "entregue")}
+                  className="flex-1 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer"
+                >
+                  Marcar Entregue
+                </button>
+              )}
+            {mode === "pickup" && order.status !== "concluida" && (
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => handleQuickStatus(order.id, "concluida")}
+                className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+              >
+                Confirmar Retirada
+              </button>
+            )}
+            <Link
+              href={`/ordens/${order.id}`}
+              className="inline-flex items-center justify-center px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium"
+              title="Abrir OS completa"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5">
       {/* Cabeçalho */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 no-print">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">
-            {isDriverOnly ? "Minhas Rotas do Dia" : "Gestão de Rotas e Entregas"}
+            {isDriverOnly
+              ? "Minha Agenda de Serviços e Rotas"
+              : "Agenda & Rotas dos Entregadores"}
           </h1>
           <p className="text-sm text-slate-500">
-            Distribua entregas entre entregadores, defina a ordem de paradas e gere o romaneio de carga.
+            Visualize os serviços programados na semana ou gere a folha de rota e romaneio do dia.
           </p>
         </div>
         <button
           type="button"
           onClick={() => window.print()}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium cursor-pointer"
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium cursor-pointer"
         >
           <Printer className="w-4 h-4" />
           Imprimir Folha de Rota
@@ -197,19 +419,47 @@ export function RoutesBoard({
       <div className="hidden print-only border-b-2 border-slate-900 pb-3 mb-4">
         <h1 className="text-xl font-bold uppercase">{company.name}</h1>
         <p className="text-sm">
-          Folha de Rota ({mode === "delivery" ? "ENTREGAS" : "RETIRADAS"}) — Data:{" "}
+          {viewMode === "semana" ? "Agenda Semanal" : "Folha de Rota"} (
+          {mode === "delivery" ? "ENTREGAS" : "RETIRADAS"}) — A partir de:{" "}
           <strong>{formatDateBR(date)}</strong>
         </p>
       </div>
 
-      {/* Controles de Data, Modo e Filtro de Entregador */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3 no-print">
+      {/* Controles de Visão, Data, Modo e Entregador */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-2xs flex flex-wrap items-center justify-between gap-3 no-print">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50">
+          {/* Visão Dia vs Semana */}
+          <div className="inline-flex rounded-xl border border-slate-200 p-0.5 bg-slate-50">
             <button
               type="button"
-              onClick={() => navigate(date, "delivery")}
-              className={`px-3.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer ${
+              onClick={() => navigate(date, mode, "semana")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                viewMode === "semana"
+                  ? "bg-slate-900 text-white shadow-2xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <CalendarRange className="w-3.5 h-3.5" /> Agenda (7 dias)
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate(date, mode, "dia")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                viewMode === "dia"
+                  ? "bg-slate-900 text-white shadow-2xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Folha do Dia
+            </button>
+          </div>
+
+          {/* Entregas vs Retiradas */}
+          <div className="inline-flex rounded-xl border border-slate-200 p-0.5 bg-slate-50">
+            <button
+              type="button"
+              onClick={() => navigate(date, "delivery", viewMode)}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
                 mode === "delivery"
                   ? "bg-indigo-600 text-white shadow-2xs"
                   : "text-slate-600 hover:text-slate-900"
@@ -219,8 +469,8 @@ export function RoutesBoard({
             </button>
             <button
               type="button"
-              onClick={() => navigate(date, "pickup")}
-              className={`px-3.5 py-1.5 rounded-md text-xs font-semibold cursor-pointer ${
+              onClick={() => navigate(date, "pickup", viewMode)}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
                 mode === "pickup"
                   ? "bg-purple-600 text-white shadow-2xs"
                   : "text-slate-600 hover:text-slate-900"
@@ -233,8 +483,8 @@ export function RoutesBoard({
           <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={() => shiftDate(-1)}
-              className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-medium hover:bg-slate-50 cursor-pointer"
+              onClick={() => shiftDate(viewMode === "semana" ? -7 : -1)}
+              className="px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-medium hover:bg-slate-50 cursor-pointer"
             >
               ← Anterior
             </button>
@@ -243,14 +493,14 @@ export function RoutesBoard({
               <input
                 type="date"
                 value={date}
-                onChange={(e) => navigate(e.target.value, mode)}
-                className="pl-8 pr-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-medium bg-white"
+                onChange={(e) => navigate(e.target.value, mode, viewMode)}
+                className="pl-8 pr-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-medium bg-white"
               />
             </div>
             <button
               type="button"
-              onClick={() => shiftDate(1)}
-              className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-medium hover:bg-slate-50 cursor-pointer"
+              onClick={() => shiftDate(viewMode === "semana" ? 7 : 1)}
+              className="px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs font-medium hover:bg-slate-50 cursor-pointer"
             >
               Próximo →
             </button>
@@ -263,7 +513,7 @@ export function RoutesBoard({
             <select
               value={driverFilter}
               onChange={(e) => setDriverFilter(e.target.value)}
-              className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+              className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs bg-white"
             >
               <option value="ALL">Todos ({orders.length} OS)</option>
               <option value="UNASSIGNED">Sem entregador atribuído</option>
@@ -277,12 +527,47 @@ export function RoutesBoard({
         )}
       </div>
 
-      {/* Lista de Rotas agrupadas por Entregador */}
-      {groups.length === 0 ? (
-        <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-sm text-slate-500">
+      {/* Conteúdo */}
+      {visibleOrders.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-10 text-center text-sm text-slate-500">
           <Truck className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-          Nenhuma {mode === "delivery" ? "entrega" : "retirada"} programada para{" "}
-          <strong>{formatDateBR(date)}</strong>.
+          Nenhuma {mode === "delivery" ? "entrega" : "retirada"} programada{" "}
+          {viewMode === "semana"
+            ? `nos próximos 7 dias a partir de ${formatDateBR(date)}`
+            : `para ${formatDateBR(date)}`}
+          .
+        </div>
+      ) : viewMode === "semana" ? (
+        <div className="space-y-5">
+          {dayGroups.map(([dayIso, dayOrders]) => (
+            <section
+              key={dayIso}
+              className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden print-break-inside-avoid"
+            >
+              <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200/80 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <Calendar className="w-4 h-4 text-indigo-600" />
+                  <span className="font-bold text-slate-900 text-sm">
+                    {formatDateBR(dayIso)}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-xs font-semibold">
+                    {dayOrders.length}{" "}
+                    {dayOrders.length === 1 ? "serviço" : "serviços"}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate(dayIso, mode, "dia")}
+                  className="no-print text-xs font-semibold text-indigo-600 hover:underline cursor-pointer"
+                >
+                  Abrir Romaneio deste dia →
+                </button>
+              </div>
+              <div className="divide-y divide-slate-100">
+                {dayOrders.map((order) => renderOrderCard(order))}
+              </div>
+            </section>
+          ))}
         </div>
       ) : (
         <div className="space-y-6">
@@ -297,10 +582,9 @@ export function RoutesBoard({
             return (
               <section
                 key={group.driver?.id ?? "unassigned"}
-                className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden print-break-inside-avoid"
+                className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs overflow-hidden print-break-inside-avoid"
               >
-                {/* Header do Entregador + Romaneio Consolidado */}
-                <div className="px-5 py-4 bg-slate-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="px-5 py-4 bg-gradient-to-r from-slate-900 to-slate-800 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center">
                       <Truck className="w-5 h-5" />
@@ -320,7 +604,7 @@ export function RoutesBoard({
                       href={buildWhatsAppUrl(group.driver.phone, whatsappRouteMsg)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="no-print inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
+                      className="no-print inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
                     >
                       <MessageCircle className="w-4 h-4" />
                       Enviar Rota Completa no WhatsApp
@@ -328,7 +612,6 @@ export function RoutesBoard({
                   )}
                 </div>
 
-                {/* Romaneio de Carga (O que colocar no veículo) */}
                 <div className="px-5 py-3 bg-indigo-50/70 border-b border-indigo-100">
                   <div className="text-xs font-bold uppercase text-indigo-900 flex items-center gap-1.5 mb-2">
                     <Package className="w-3.5 h-3.5" />
@@ -338,7 +621,7 @@ export function RoutesBoard({
                     {Array.from(group.consolidatedItems.entries()).map(([name, qty]) => (
                       <span
                         key={name}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white border border-indigo-200 text-xs font-medium text-slate-800"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-indigo-200 text-xs font-medium text-slate-800"
                       >
                         <strong className="text-indigo-700">{qty}x</strong> {name}
                       </span>
@@ -346,222 +629,8 @@ export function RoutesBoard({
                   </div>
                 </div>
 
-                {/* Paradas / OS */}
-                <div className="divide-y divide-slate-200">
-                  {group.orders.map((order) => {
-                    const statusMeta = ORDER_STATUS_META[order.status as OrderStatus];
-                    const currentOrderNum =
-                      mode === "delivery"
-                        ? order.delivery_route_order
-                        : order.pickup_route_order;
-                    const currentDriverId =
-                      (mode === "delivery"
-                        ? order.delivery_driver_id
-                        : order.pickup_driver_id) ?? "";
-                    const timeStr =
-                      mode === "delivery" ? order.delivery_time : order.pickup_time;
-                    const pendingAmount =
-                      (!order.deposit_paid ? Number(order.deposit_amount) : 0) +
-                      (!order.balance_paid ? Number(order.balance_amount) : 0);
-
-                    return (
-                      <div
-                        key={order.id}
-                        className="p-5 flex flex-col lg:flex-row lg:items-start justify-between gap-4"
-                      >
-                        <div className="space-y-2 flex-1 min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="inline-flex items-center justify-center px-2.5 py-0.5 rounded-md bg-slate-900 text-white text-xs font-bold">
-                              Parada #{currentOrderNum}
-                            </span>
-                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
-                              <Clock className="w-3 h-3" /> {timeStr}
-                            </span>
-                            <Link
-                              href={`/ordens/${order.id}`}
-                              className="font-bold text-indigo-700 hover:underline text-sm"
-                            >
-                              OS #{order.order_number}
-                            </Link>
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-xs font-medium border ${statusMeta.color}`}
-                            >
-                              {statusMeta.label}
-                            </span>
-                          </div>
-
-                          <div className="text-sm font-semibold text-slate-900">
-                            {order.customer?.name}{" "}
-                            <span className="font-normal text-slate-500">
-                              • {order.customer?.phone}
-                            </span>
-                          </div>
-
-                          <div className="text-sm text-slate-700 flex items-start gap-1.5">
-                            <MapPin className="w-4 h-4 text-rose-500 mt-0.5 shrink-0" />
-                            <span>
-                              {order.delivery_address}
-                              {order.delivery_neighborhood
-                                ? ` — ${order.delivery_neighborhood}`
-                                : ""}
-                              {order.delivery_city ? ` (${order.delivery_city})` : ""}
-                              {order.delivery_reference && (
-                                <span className="block text-xs text-slate-500">
-                                  Ref: {order.delivery_reference}
-                                </span>
-                              )}
-                            </span>
-                          </div>
-
-                          {/* Equipamentos desta OS */}
-                          <div className="flex flex-wrap gap-1.5 pt-1">
-                            {(order.items ?? []).map((item) => (
-                              <span
-                                key={item.id}
-                                className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 text-xs font-medium"
-                              >
-                                {item.quantity}x {item.equipment_name}
-                              </span>
-                            ))}
-                          </div>
-
-                          {pendingAmount > 0 ? (
-                            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-md">
-                              Receber no local: {formatCurrency(pendingAmount)}
-                            </div>
-                          ) : (
-                            <div className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
-                              <CheckCircle2 className="w-3.5 h-3.5" /> Pagamento 100% quitado
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Controles de Distribuição + Ações do Entregador */}
-                        <div className="flex flex-col gap-2.5 lg:w-72 shrink-0 no-print">
-                          {!isDriverOnly && (
-                            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                              <div className="text-[11px] font-semibold uppercase text-slate-500 flex items-center gap-1">
-                                <ArrowUpDown className="w-3 h-3" /> Distribuir Rota
-                              </div>
-                              <div className="flex gap-2">
-                                <select
-                                  disabled={isPending}
-                                  value={currentDriverId}
-                                  onChange={(e) =>
-                                    handleAssign(
-                                      order.id,
-                                      e.target.value,
-                                      currentOrderNum
-                                    )
-                                  }
-                                  className="flex-1 px-2 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
-                                >
-                                  <option value="">Sem entregador</option>
-                                  {drivers.map((d) => (
-                                    <option key={d.id} value={d.id}>
-                                      {d.full_name}
-                                    </option>
-                                  ))}
-                                </select>
-                                <input
-                                  type="number"
-                                  min={1}
-                                  max={99}
-                                  disabled={isPending}
-                                  defaultValue={currentOrderNum}
-                                  onBlur={(e) => {
-                                    const val = Number(e.target.value) || 1;
-                                    if (val !== currentOrderNum) {
-                                      handleAssign(order.id, currentDriverId, val);
-                                    }
-                                  }}
-                                  title="Ordem da parada"
-                                  className="w-14 px-2 py-1.5 rounded-lg border border-slate-300 text-xs bg-white text-center font-semibold"
-                                />
-                              </div>
-                            </div>
-                          )}
-
-                          {/* Botões Rápidos de Campo */}
-                          <div className="grid grid-cols-2 gap-2">
-                            <a
-                              href={buildMapsUrl(
-                                order.delivery_address,
-                                order.delivery_neighborhood,
-                                order.delivery_city
-                              )}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium"
-                            >
-                              <MapPin className="w-3.5 h-3.5 text-rose-500" /> Maps
-                            </a>
-                            <a
-                              href={buildWhatsAppUrl(
-                                order.customer?.phone,
-                                `Olá ${order.customer?.name}, sou da ${company.name} e estou a caminho para a ${mode === "delivery" ? "entrega" : "retirada"} da OS #${order.order_number}!`
-                              )}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-medium"
-                            >
-                              <Phone className="w-3.5 h-3.5" /> Cliente
-                            </a>
-                          </div>
-
-                          <div className="flex gap-2">
-                            {mode === "delivery" &&
-                              order.status === "confirmada" && (
-                                <button
-                                  type="button"
-                                  disabled={isPending}
-                                  onClick={() =>
-                                    handleQuickStatus(order.id, "em_rota_entrega")
-                                  }
-                                  className="flex-1 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold cursor-pointer"
-                                >
-                                  Iniciar Entrega
-                                </button>
-                              )}
-                            {mode === "delivery" &&
-                              (order.status === "em_rota_entrega" ||
-                                order.status === "confirmada") && (
-                                <button
-                                  type="button"
-                                  disabled={isPending}
-                                  onClick={() =>
-                                    handleQuickStatus(order.id, "entregue")
-                                  }
-                                  className="flex-1 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer"
-                                >
-                                  Marcar Entregue
-                                </button>
-                              )}
-                            {mode === "pickup" &&
-                              order.status !== "concluida" && (
-                                <button
-                                  type="button"
-                                  disabled={isPending}
-                                  onClick={() =>
-                                    handleQuickStatus(order.id, "concluida")
-                                  }
-                                  className="flex-1 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
-                                >
-                                  Confirmar Retirada
-                                </button>
-                              )}
-                            <Link
-                              href={`/ordens/${order.id}`}
-                              className="inline-flex items-center justify-center px-2.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium"
-                              title="Abrir OS completa"
-                            >
-                              <ExternalLink className="w-3.5 h-3.5" />
-                            </Link>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
+                <div className="divide-y divide-slate-100">
+                  {group.orders.map((order) => renderOrderCard(order))}
                 </div>
               </section>
             );

@@ -16,6 +16,8 @@ import {
   Menu,
   X,
   Building2,
+  Plus,
+  CalendarClock,
 } from "lucide-react";
 import { logoutAction } from "@/app/actions/auth";
 import type { Company, ModuleKey, Profile } from "@/types/database";
@@ -24,18 +26,67 @@ interface NavItem {
   key: ModuleKey;
   href: string;
   label: string;
+  group: "operacao" | "gestao";
   icon: React.ComponentType<{ className?: string }>;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { key: "dashboard", href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { key: "routes", href: "/rotas", label: "Rotas e Entregas", icon: Truck },
-  { key: "orders", href: "/ordens", label: "Ordens de Serviço", icon: ClipboardList },
-  { key: "equipments", href: "/equipamentos", label: "Equipamentos", icon: Package },
-  { key: "crm", href: "/crm", label: "Clientes (CRM)", icon: Users },
-  { key: "finance", href: "/financeiro", label: "Financeiro", icon: Wallet },
-  { key: "reports", href: "/relatorios", label: "Relatórios / PDF", icon: Printer },
-  { key: "users", href: "/usuarios", label: "Equipe e Empresa", icon: Settings },
+  {
+    key: "dashboard",
+    href: "/dashboard",
+    label: "Visão Geral",
+    group: "operacao",
+    icon: LayoutDashboard,
+  },
+  {
+    key: "routes",
+    href: "/rotas",
+    label: "Agenda & Rotas",
+    group: "operacao",
+    icon: Truck,
+  },
+  {
+    key: "orders",
+    href: "/ordens",
+    label: "Reservas e OS",
+    group: "operacao",
+    icon: ClipboardList,
+  },
+  {
+    key: "equipments",
+    href: "/equipamentos",
+    label: "Equipamentos",
+    group: "operacao",
+    icon: Package,
+  },
+  {
+    key: "crm",
+    href: "/crm",
+    label: "Clientes (CRM)",
+    group: "gestao",
+    icon: Users,
+  },
+  {
+    key: "finance",
+    href: "/financeiro",
+    label: "Financeiro",
+    group: "gestao",
+    icon: Wallet,
+  },
+  {
+    key: "reports",
+    href: "/relatorios",
+    label: "Relatórios / PDF",
+    group: "gestao",
+    icon: Printer,
+  },
+  {
+    key: "users",
+    href: "/usuarios",
+    label: "Equipe e Empresa",
+    group: "gestao",
+    icon: Settings,
+  },
 ];
 
 const ROLE_LABELS: Record<Profile["role"], string> = {
@@ -54,24 +105,60 @@ export function AppShell({ profile, company, children }: AppShellProps) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const allowedNav = NAV_ITEMS.filter(
-    (item) =>
-      profile.role === "admin" ||
-      profile.is_super_admin ||
-      profile.modules?.includes(item.key)
+  const hasAccess = (key: ModuleKey) =>
+    profile.role === "admin" ||
+    profile.is_super_admin ||
+    profile.modules?.includes(key);
+
+  const operacaoNav = NAV_ITEMS.filter(
+    (item) => item.group === "operacao" && hasAccess(item.key)
+  );
+  const gestaoNav = NAV_ITEMS.filter(
+    (item) => item.group === "gestao" && hasAccess(item.key)
   );
 
+  const canCreateOrder = hasAccess("orders");
+
+  const renderNavList = (items: NavItem[]) =>
+    items.map((item) => {
+      const Icon = item.icon;
+      const active =
+        pathname === item.href ||
+        (item.href !== "/dashboard" && pathname.startsWith(item.href + "/"));
+      return (
+        <Link
+          key={item.key}
+          href={item.href}
+          onClick={() => setMobileOpen(false)}
+          className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition ${
+            active
+              ? "bg-indigo-50 text-indigo-700 font-semibold shadow-2xs"
+              : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 font-medium"
+          }`}
+        >
+          <Icon
+            className={`w-4 h-4 shrink-0 ${
+              active ? "text-indigo-600" : "text-slate-400"
+            }`}
+          />
+          <span>{item.label}</span>
+        </Link>
+      );
+    });
+
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-slate-900 text-slate-200">
-      <div className="p-5 border-b border-slate-800 flex items-center justify-between">
+    <div className="flex flex-col h-full bg-white border-r border-slate-200/80 text-slate-700">
+      <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
         <Link href="/dashboard" className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white shadow">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-indigo-600/20">
             <Truck className="w-5 h-5" />
           </div>
           <div className="min-w-0">
-            <div className="font-bold text-white leading-tight">MeuGestor</div>
-            <div className="text-xs text-slate-400 truncate max-w-[155px] flex items-center gap-1 mt-0.5">
-              <Building2 className="w-3 h-3 shrink-0" />
+            <div className="font-bold text-slate-900 tracking-tight leading-tight">
+              MeuGestor
+            </div>
+            <div className="text-[11px] text-slate-500 truncate max-w-[150px] flex items-center gap-1 mt-0.5">
+              <Building2 className="w-3 h-3 shrink-0 text-indigo-500" />
               <span className="truncate">{company.name}</span>
             </div>
           </div>
@@ -79,56 +166,59 @@ export function AppShell({ profile, company, children }: AppShellProps) {
         <button
           type="button"
           onClick={() => setMobileOpen(false)}
-          className="lg:hidden p-1.5 text-slate-400 hover:text-white"
+          className="lg:hidden p-1.5 text-slate-400 hover:text-slate-700"
           aria-label="Fechar menu"
         >
           <X className="w-5 h-5" />
         </button>
       </div>
 
-      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-        {allowedNav.map((item) => {
-          const Icon = item.icon;
-          const active =
-            pathname === item.href ||
-            (item.href !== "/dashboard" && pathname.startsWith(item.href + "/"));
-          return (
-            <Link
-              key={item.key}
-              href={item.href}
-              onClick={() => setMobileOpen(false)}
-              className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition ${
-                active
-                  ? "bg-indigo-600 text-white shadow-sm"
-                  : "text-slate-300 hover:bg-slate-800 hover:text-white"
-              }`}
-            >
-              <Icon className="w-4 h-4 shrink-0" />
-              <span>{item.label}</span>
-            </Link>
-          );
-        })}
+      <nav className="flex-1 px-3 py-4 space-y-5 overflow-y-auto">
+        {operacaoNav.length > 0 && (
+          <div>
+            <div className="px-3 mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Operação & Reservas
+            </div>
+            <div className="space-y-1">{renderNavList(operacaoNav)}</div>
+          </div>
+        )}
+
+        {gestaoNav.length > 0 && (
+          <div>
+            <div className="px-3 mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Gestão & Financeiro
+            </div>
+            <div className="space-y-1">{renderNavList(gestaoNav)}</div>
+          </div>
+        )}
       </nav>
 
-      <div className="p-4 border-t border-slate-800">
-        <div className="mb-3 px-2">
-          <div className="text-sm font-medium text-white truncate">{profile.full_name}</div>
-          <div className="text-xs text-slate-400 flex items-center justify-between mt-0.5">
-            <span>{ROLE_LABELS[profile.role]}</span>
-            {profile.is_super_admin && (
-              <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-[10px] font-semibold">
-                SUPER
-              </span>
-            )}
+      <div className="p-4 border-t border-slate-100 bg-slate-50/70">
+        <div className="flex items-center gap-2.5 mb-3">
+          <div className="w-9 h-9 rounded-full bg-gradient-to-br from-indigo-500 to-blue-600 text-white font-semibold text-xs flex items-center justify-center shrink-0">
+            {profile.full_name.slice(0, 2).toUpperCase()}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-semibold text-slate-900 truncate">
+              {profile.full_name}
+            </div>
+            <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
+              <span>{ROLE_LABELS[profile.role]}</span>
+              {profile.is_super_admin && (
+                <span className="px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-700 text-[10px] font-semibold">
+                  SUPER
+                </span>
+              )}
+            </div>
           </div>
         </div>
         <form action={logoutAction}>
           <button
             type="submit"
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-slate-800 hover:bg-rose-600/90 text-slate-200 hover:text-white text-xs font-medium transition cursor-pointer"
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 text-slate-600 hover:text-rose-700 text-xs font-medium transition cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
-            Sair da conta
+            Sair do sistema
           </button>
         </form>
       </div>
@@ -136,7 +226,7 @@ export function AppShell({ profile, company, children }: AppShellProps) {
   );
 
   return (
-    <div className="min-h-screen flex bg-slate-50">
+    <div className="min-h-screen flex bg-[#F8FAFC]">
       {/* Sidebar Desktop */}
       <aside className="hidden lg:block w-64 shrink-0 fixed inset-y-0 left-0 z-30 no-print">
         {sidebarContent}
@@ -146,10 +236,10 @@ export function AppShell({ profile, company, children }: AppShellProps) {
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden no-print">
           <div
-            className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"
+            className="fixed inset-0 bg-slate-950/50 backdrop-blur-xs"
             onClick={() => setMobileOpen(false)}
           />
-          <div className="fixed inset-y-0 left-0 w-72 max-w-[85vw] z-50">
+          <div className="fixed inset-y-0 left-0 w-72 max-w-[85vw] z-50 shadow-2xl">
             {sidebarContent}
           </div>
         </div>
@@ -157,21 +247,47 @@ export function AppShell({ profile, company, children }: AppShellProps) {
 
       {/* Conteúdo Principal */}
       <div className="flex-1 flex flex-col lg:pl-64 min-w-0">
-        {/* Topbar Mobile */}
-        <header className="lg:hidden sticky top-0 z-20 bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between no-print">
-          <button
-            type="button"
-            onClick={() => setMobileOpen(true)}
-            className="p-2 -ml-2 rounded-lg text-slate-700 hover:bg-slate-100"
-            aria-label="Abrir menu"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
-          <div className="font-semibold text-slate-900 text-sm truncate max-w-[200px]">
-            {company.name}
+        {/* Topbar Premium */}
+        <header className="sticky top-0 z-20 bg-white/90 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4 no-print">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className="lg:hidden p-2 -ml-2 rounded-xl text-slate-700 hover:bg-slate-100"
+              aria-label="Abrir menu"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="hidden sm:flex items-center gap-2 text-xs text-slate-500 bg-slate-100/80 px-3 py-1.5 rounded-full border border-slate-200/70">
+              <Building2 className="w-3.5 h-3.5 text-indigo-600" />
+              <span className="font-medium text-slate-700 truncate max-w-[240px]">
+                {company.name}
+              </span>
+            </div>
+            <div className="sm:hidden font-semibold text-slate-900 text-sm truncate">
+              {company.name}
+            </div>
           </div>
-          <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 font-semibold text-xs flex items-center justify-center">
-            {profile.full_name.slice(0, 2).toUpperCase()}
+
+          <div className="flex items-center gap-2.5">
+            {hasAccess("routes") && (
+              <Link
+                href="/rotas?modo=delivery&visao=semana"
+                className="hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium transition"
+              >
+                <CalendarClock className="w-3.5 h-3.5 text-indigo-600" />
+                Agenda da Semana
+              </Link>
+            )}
+            {canCreateOrder && (
+              <Link
+                href="/ordens/nova"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm shadow-indigo-600/20 transition"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Nova Reserva / OS</span>
+              </Link>
+            )}
           </div>
         </header>
 

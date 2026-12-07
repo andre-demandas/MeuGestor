@@ -1,9 +1,19 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2, Save, UserPlus, Users } from "lucide-react";
+import {
+  Plus,
+  Trash2,
+  Save,
+  UserPlus,
+  Users,
+  CalendarCheck2,
+  AlertTriangle,
+  CheckCircle2,
+} from "lucide-react";
 import { saveServiceOrderAction } from "@/app/actions/orders";
+import { getReservedQuantitiesAction } from "@/app/actions/availability";
 import { formatCurrency, todayISO } from "@/lib/formatters";
 import {
   PAYMENT_METHODS,
@@ -57,6 +67,9 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
   const [pickupDate, setPickupDate] = useState(today);
   const [pickupTime, setPickupTime] = useState("19:00");
 
+  const [reservedMap, setReservedMap] = useState<Record<string, number>>({});
+  const [loadingAvailability, setLoadingAvailability] = useState(false);
+
   const [deliveryDriverId, setDeliveryDriverId] = useState("");
   const [pickupDriverId, setPickupDriverId] = useState("");
   const [status, setStatus] = useState<OrderStatus>("confirmada");
@@ -87,10 +100,32 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
   const [discount, setDiscount] = useState(0);
   const [depositPercent, setDepositPercent] = useState(50);
   const [depositMethod, setDepositMethod] = useState<string>("Pix");
-  const [depositPaid, setDepositPaid] = useState(false);
+  const [depositPaid, setDepositPaid] = useState(true);
   const [balanceMethod, setBalanceMethod] = useState<string>("Pix");
   const [balancePaid, setBalancePaid] = useState(false);
   const [notes, setNotes] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    setLoadingAvailability(true);
+    getReservedQuantitiesAction(deliveryDate, pickupDate)
+      .then((res) => {
+        if (active) setReservedMap(res);
+      })
+      .finally(() => {
+        if (active) setLoadingAvailability(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [deliveryDate, pickupDate]);
+
+  function getAvailableQty(eqId: string): number | null {
+    const eq = equipments.find((e) => e.id === eqId);
+    if (!eq) return null;
+    const alreadyReserved = reservedMap[eqId] ?? 0;
+    return Math.max(0, eq.total_quantity - alreadyReserved);
+  }
 
   const subtotal = items.reduce((acc, i) => acc + i.quantity * i.unit_price, 0);
   const totalAmount = Math.max(0, subtotal - discount + deliveryFee);
@@ -200,15 +235,292 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
         </div>
       )}
 
-      {/* 1. Cliente e Endereço */}
-      <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+      {/* 1. Data da Reserva + Entregador (define disponibilidade!) */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-2xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
-          <h2 className="font-semibold text-slate-900">1. Dados do Cliente e Entrega</h2>
-          <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50">
+          <div className="flex items-center gap-2">
+            <CalendarCheck2 className="w-5 h-5 text-indigo-600" />
+            <h2 className="font-semibold text-slate-900">
+              1. Datas da Reserva e Logística
+            </h2>
+          </div>
+          <span className="text-xs text-slate-500">
+            {loadingAvailability
+              ? "Consultando estoque disponível..."
+              : "Disponibilidade de estoque atualizada para estas datas"}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Data Entrega *
+            </label>
+            <input
+              type="date"
+              required
+              value={deliveryDate}
+              onChange={(e) => {
+                setDeliveryDate(e.target.value);
+                if (e.target.value > pickupDate) setPickupDate(e.target.value);
+              }}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Horário Entrega *
+            </label>
+            <input
+              type="time"
+              required
+              value={deliveryTime}
+              onChange={(e) => setDeliveryTime(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Data Retirada *
+            </label>
+            <input
+              type="date"
+              required
+              min={deliveryDate}
+              value={pickupDate}
+              onChange={(e) => setPickupDate(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Horário Retirada *
+            </label>
+            <input
+              type="time"
+              required
+              value={pickupTime}
+              onChange={(e) => setPickupTime(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Entregador (Entrega)
+            </label>
+            <select
+              value={deliveryDriverId}
+              onChange={(e) => setDeliveryDriverId(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+            >
+              <option value="">Definir depois na Agenda/Rota</option>
+              {drivers.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.full_name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Entregador (Retirada)
+            </label>
+            <select
+              value={pickupDriverId}
+              onChange={(e) => setPickupDriverId(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+            >
+              <option value="">Mesmo da entrega</option>
+              {drivers.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.full_name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1">
+              Status do Pedido
+            </label>
+            <select
+              value={status}
+              onChange={(e) => setStatus(e.target.value as OrderStatus)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+            >
+              <option value="confirmada">Reserva Confirmada</option>
+              <option value="rascunho">Orçamento (Rascunho - não bloqueia estoque)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* 2. Equipamentos com Estoque Disponível na Data */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-2xs space-y-4">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div>
+            <h2 className="font-semibold text-slate-900">
+              2. Equipamentos / Brinquedos Reservados
+            </h2>
+            <p className="text-xs text-slate-500">
+              Veja abaixo quantas unidades estão livres no período selecionado.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={addItemRow}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-semibold cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" /> Adicionar Item
+          </button>
+        </div>
+
+        <div className="space-y-3">
+          {items.map((item, idx) => {
+            const avail = item.equipment_id ? getAvailableQty(item.equipment_id) : null;
+            const eqObj = equipments.find((e) => e.id === item.equipment_id);
+            const overBooked = avail !== null && item.quantity > avail;
+
+            return (
+              <div
+                key={idx}
+                className="grid grid-cols-12 gap-2.5 items-end bg-slate-50/80 p-3.5 rounded-xl border border-slate-200/80"
+              >
+                <div className="col-span-12 sm:col-span-5">
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Equipamento do Catálogo
+                  </label>
+                  {equipments.length > 0 ? (
+                    <select
+                      value={item.equipment_id}
+                      onChange={(e) => handleSelectEquipment(idx, e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                    >
+                      <option value="">Item avulso (digitar nome)</option>
+                      {equipments.map((eq) => {
+                        const free = Math.max(
+                          0,
+                          eq.total_quantity - (reservedMap[eq.id] ?? 0)
+                        );
+                        return (
+                          <option key={eq.id} value={eq.id}>
+                            {eq.name} — Livre: {free}/{eq.total_quantity} ({formatCurrency(eq.rental_price)})
+                          </option>
+                        );
+                      })}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      required
+                      value={item.equipment_name}
+                      onChange={(e) =>
+                        updateItem(idx, { equipment_name: e.target.value })
+                      }
+                      placeholder="Ex: Pula-pula 3m"
+                      className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                    />
+                  )}
+                  {equipments.length > 0 && !item.equipment_id && (
+                    <input
+                      type="text"
+                      required
+                      value={item.equipment_name}
+                      onChange={(e) =>
+                        updateItem(idx, { equipment_name: e.target.value })
+                      }
+                      placeholder="Nome do equipamento avulso"
+                      className="mt-1.5 w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                    />
+                  )}
+                  {eqObj && avail !== null && (
+                    <div className="mt-1.5 flex items-center gap-1.5 text-[11px]">
+                      {overBooked ? (
+                        <span className="inline-flex items-center gap-1 text-rose-700 font-semibold">
+                          <AlertTriangle className="w-3.5 h-3.5" />
+                          Atenção: apenas {avail} livre(s) de {eqObj.total_quantity} nesta data!
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Disponível na data: {avail} de {eqObj.total_quantity}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="col-span-4 sm:col-span-2">
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Qtd.
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={item.quantity}
+                    onChange={(e) =>
+                      updateItem(idx, { quantity: Math.max(1, Number(e.target.value)) })
+                    }
+                    className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                  />
+                </div>
+
+                <div className="col-span-4 sm:col-span-2">
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Valor Unit. (R$)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min={0}
+                    required
+                    value={item.unit_price}
+                    onChange={(e) =>
+                      updateItem(idx, { unit_price: Number(e.target.value) })
+                    }
+                    className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                  />
+                </div>
+
+                <div className="col-span-3 sm:col-span-2 text-right">
+                  <div className="text-xs text-slate-500 mb-1">Subtotal</div>
+                  <div className="py-2 text-sm font-semibold text-slate-900">
+                    {formatCurrency(item.quantity * item.unit_price)}
+                  </div>
+                </div>
+
+                <div className="col-span-1 flex justify-end">
+                  {items.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removeItem(idx)}
+                      className="p-2 text-slate-400 hover:text-rose-600 cursor-pointer"
+                      title="Remover item"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 3. Dados do Cliente e Endereço */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-2xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <h2 className="font-semibold text-slate-900">
+            3. Dados do Cliente e Endereço de Entrega
+          </h2>
+          <div className="inline-flex rounded-xl border border-slate-200 p-0.5 bg-slate-50">
             <button
               type="button"
               onClick={() => setCustomerMode("existing")}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer ${
                 customerMode === "existing"
                   ? "bg-white text-indigo-700 shadow-2xs"
                   : "text-slate-600"
@@ -219,7 +531,7 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
             <button
               type="button"
               onClick={() => setCustomerMode("new")}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer ${
                 customerMode === "new"
                   ? "bg-white text-indigo-700 shadow-2xs"
                   : "text-slate-600"
@@ -238,7 +550,7 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
             <select
               value={customerId}
               onChange={(e) => handleSelectCustomer(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
             >
               <option value="">-- Selecione --</option>
               {customers.map((c) => (
@@ -260,7 +572,7 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
                 value={newCustomerName}
                 onChange={(e) => setNewCustomerName(e.target.value)}
                 placeholder="Ex: Maria da Silva"
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
               />
             </div>
             <div>
@@ -273,7 +585,7 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
                 value={newCustomerPhone}
                 onChange={(e) => setNewCustomerPhone(e.target.value)}
                 placeholder="(38) 99999-9999"
-                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
               />
             </div>
           </div>
@@ -290,7 +602,7 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
               value={deliveryAddress}
               onChange={(e) => setDeliveryAddress(e.target.value)}
               placeholder="Rua das Flores, 123"
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
             />
           </div>
           <div>
@@ -302,7 +614,7 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
               value={deliveryNeighborhood}
               onChange={(e) => setDeliveryNeighborhood(e.target.value)}
               placeholder="Centro"
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
             />
           </div>
         </div>
@@ -317,7 +629,7 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
               value={deliveryCity}
               onChange={(e) => setDeliveryCity(e.target.value)}
               placeholder="Cidade"
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
             />
           </div>
           <div>
@@ -329,245 +641,16 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
               value={deliveryReference}
               onChange={(e) => setDeliveryReference(e.target.value)}
               placeholder="Próximo à praça / portão azul"
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
             />
           </div>
         </div>
       </div>
 
-      {/* 2. Datas, Horários e Entregadores */}
-      <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
+      {/* 4. Pagamento do Sinal de 50% e Total */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-2xs space-y-4">
         <h2 className="font-semibold text-slate-900 border-b border-slate-100 pb-3">
-          2. Agendamento e Logística (Entrega / Retirada)
-        </h2>
-
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
-              Data Entrega *
-            </label>
-            <input
-              type="date"
-              required
-              value={deliveryDate}
-              onChange={(e) => setDeliveryDate(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
-              Horário Entrega *
-            </label>
-            <input
-              type="time"
-              required
-              value={deliveryTime}
-              onChange={(e) => setDeliveryTime(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
-              Data Retirada *
-            </label>
-            <input
-              type="date"
-              required
-              value={pickupDate}
-              onChange={(e) => setPickupDate(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
-              Horário Retirada *
-            </label>
-            <input
-              type="time"
-              required
-              value={pickupTime}
-              onChange={(e) => setPickupTime(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
-              Entregador (Entrega)
-            </label>
-            <select
-              value={deliveryDriverId}
-              onChange={(e) => setDeliveryDriverId(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
-            >
-              <option value="">Definir depois na Rota</option>
-              {drivers.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.full_name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
-              Entregador (Retirada)
-            </label>
-            <select
-              value={pickupDriverId}
-              onChange={(e) => setPickupDriverId(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
-            >
-              <option value="">Mesmo da entrega</option>
-              {drivers.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.full_name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1">
-              Status Inicial
-            </label>
-            <select
-              value={status}
-              onChange={(e) => setStatus(e.target.value as OrderStatus)}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
-            >
-              <option value="confirmada">Confirmada</option>
-              <option value="rascunho">Rascunho / Orçamento</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      {/* 3. Equipamentos */}
-      <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
-        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-          <h2 className="font-semibold text-slate-900">
-            3. Equipamentos / Brinquedos e Quantidades
-          </h2>
-          <button
-            type="button"
-            onClick={addItemRow}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-medium cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" /> Adicionar Item
-          </button>
-        </div>
-
-        <div className="space-y-3">
-          {items.map((item, idx) => (
-            <div
-              key={idx}
-              className="grid grid-cols-12 gap-2 items-end bg-slate-50 p-3 rounded-lg border border-slate-200"
-            >
-              <div className="col-span-12 sm:col-span-5">
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  Equipamento do Catálogo
-                </label>
-                {equipments.length > 0 ? (
-                  <select
-                    value={item.equipment_id}
-                    onChange={(e) => handleSelectEquipment(idx, e.target.value)}
-                    className="w-full px-2.5 py-2 rounded-lg border border-slate-300 text-sm bg-white"
-                  >
-                    <option value="">Item avulso (digitar nome)</option>
-                    {equipments.map((eq) => (
-                      <option key={eq.id} value={eq.id}>
-                        {eq.name} ({formatCurrency(eq.rental_price)})
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    type="text"
-                    required
-                    value={item.equipment_name}
-                    onChange={(e) =>
-                      updateItem(idx, { equipment_name: e.target.value })
-                    }
-                    placeholder="Ex: Pula-pula 3m"
-                    className="w-full px-2.5 py-2 rounded-lg border border-slate-300 text-sm bg-white"
-                  />
-                )}
-                {equipments.length > 0 && !item.equipment_id && (
-                  <input
-                    type="text"
-                    required
-                    value={item.equipment_name}
-                    onChange={(e) =>
-                      updateItem(idx, { equipment_name: e.target.value })
-                    }
-                    placeholder="Nome do equipamento avulso"
-                    className="mt-1.5 w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
-                  />
-                )}
-              </div>
-
-              <div className="col-span-4 sm:col-span-2">
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  Qtd.
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  required
-                  value={item.quantity}
-                  onChange={(e) =>
-                    updateItem(idx, { quantity: Math.max(1, Number(e.target.value)) })
-                  }
-                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 text-sm bg-white"
-                />
-              </div>
-
-              <div className="col-span-4 sm:col-span-2">
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  Valor Unit. (R$)
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min={0}
-                  required
-                  value={item.unit_price}
-                  onChange={(e) =>
-                    updateItem(idx, { unit_price: Number(e.target.value) })
-                  }
-                  className="w-full px-2.5 py-2 rounded-lg border border-slate-300 text-sm bg-white"
-                />
-              </div>
-
-              <div className="col-span-3 sm:col-span-2 text-right">
-                <div className="text-xs text-slate-500 mb-1">Subtotal</div>
-                <div className="py-2 text-sm font-semibold text-slate-900">
-                  {formatCurrency(item.quantity * item.unit_price)}
-                </div>
-              </div>
-
-              <div className="col-span-1 flex justify-end">
-                {items.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => removeItem(idx)}
-                    className="p-2 text-slate-400 hover:text-rose-600 cursor-pointer"
-                    title="Remover item"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* 4. Financeiro e Sinal de 50% */}
-      <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
-        <h2 className="font-semibold text-slate-900 border-b border-slate-100 pb-3">
-          4. Valores, Sinal (50%) e Pagamento — Integrado ao Financeiro
+          4. Valores, Sinal de Reserva (50%) e Pagamento
         </h2>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -581,7 +664,7 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
               min={0}
               value={deliveryFee}
               onChange={(e) => setDeliveryFee(Number(e.target.value))}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
             />
           </div>
           <div>
@@ -594,7 +677,7 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
               min={0}
               value={discount}
               onChange={(e) => setDiscount(Number(e.target.value))}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
             />
           </div>
           <div>
@@ -607,25 +690,25 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
               max={100}
               value={depositPercent}
               onChange={(e) => setDepositPercent(Number(e.target.value))}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
             />
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
-          <div className="space-y-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50 p-4 rounded-2xl border border-slate-200/80">
+          <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-sm font-semibold text-slate-800">
-                Sinal ({depositPercent}%)
+                Sinal da Reserva ({depositPercent}%)
               </span>
-              <span className="text-base font-bold text-indigo-700">
+              <span className="text-lg font-bold text-indigo-700">
                 {formatCurrency(depositAmount)}
               </span>
             </div>
             <select
               value={depositMethod}
               onChange={(e) => setDepositMethod(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
             >
               {PAYMENT_METHODS.map((pm) => (
                 <option key={pm} value={pm}>
@@ -633,30 +716,30 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
                 </option>
               ))}
             </select>
-            <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+            <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer font-medium">
               <input
                 type="checkbox"
                 checked={depositPaid}
                 onChange={(e) => setDepositPaid(e.target.checked)}
                 className="rounded border-slate-300 text-indigo-600"
               />
-              Sinal já recebido (lançar como PAGO no financeiro)
+              Sinal de {depositPercent}% já pago pelo cliente (entra no caixa)
             </label>
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-sm font-semibold text-slate-800">
-                Saldo Restante
+                Saldo Restante (na entrega)
               </span>
-              <span className="text-base font-bold text-slate-900">
+              <span className="text-lg font-bold text-slate-900">
                 {formatCurrency(balanceAmount)}
               </span>
             </div>
             <select
               value={balanceMethod}
               onChange={(e) => setBalanceMethod(e.target.value)}
-              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm bg-white"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
             >
               {PAYMENT_METHODS.map((pm) => (
                 <option key={pm} value={pm}>
@@ -671,21 +754,21 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
                 onChange={(e) => setBalancePaid(e.target.checked)}
                 className="rounded border-slate-300 text-indigo-600"
               />
-              Saldo já quitado
+              Saldo 100% quitado antecipadamente
             </label>
           </div>
         </div>
 
         <div>
           <label className="block text-sm font-medium text-slate-700 mb-1">
-            Observações Gerais da OS
+            Observações Gerais da Reserva / OS
           </label>
           <textarea
             rows={2}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder="Instruções especiais para montagem, acesso, horários..."
-            className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm"
+            placeholder="Instruções para montagem, contato no local, horários..."
+            className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
           />
         </div>
 
@@ -699,10 +782,10 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
           <button
             type="submit"
             disabled={isPending}
-            className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-semibold text-sm shadow-sm cursor-pointer"
+            className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 disabled:opacity-60 text-white font-semibold text-sm shadow-sm shadow-indigo-600/20 cursor-pointer"
           >
             <Save className="w-4 h-4" />
-            {isPending ? "Salvando Ordem de Serviço..." : "Salvar Ordem de Serviço"}
+            {isPending ? "Registrando Reserva..." : "Confirmar Reserva e Gerar OS"}
           </button>
         </div>
       </div>
