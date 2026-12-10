@@ -29,9 +29,7 @@ export default async function RotasPage({
   const mode: "delivery" | "pickup" =
     params.modo === "pickup" ? "pickup" : "delivery";
   const viewMode: "dia" | "semana" =
-    params.visao === "semana" || (!params.visao && profile.role === "driver")
-      ? "semana"
-      : "dia";
+    params.visao === "dia" ? "dia" : "semana";
 
   const supabase = await createClient();
   const dateColumn = mode === "delivery" ? "delivery_date" : "pickup_date";
