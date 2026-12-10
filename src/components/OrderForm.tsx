@@ -32,8 +32,8 @@ interface OrderFormProps {
 interface DraftItem {
   equipment_id: string;
   equipment_name: string;
-  quantity: number;
-  unit_price: number;
+  quantity: string;
+  unit_price: string;
   unit_cost: number;
 }
 
@@ -80,8 +80,8 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
           {
             equipment_id: equipments[0].id,
             equipment_name: equipments[0].name,
-            quantity: 1,
-            unit_price: Number(equipments[0].rental_price),
+            quantity: "1",
+            unit_price: String(Number(equipments[0].rental_price)),
             unit_cost: Number(equipments[0].unit_cost),
           },
         ]
@@ -89,16 +89,16 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
           {
             equipment_id: "",
             equipment_name: "",
-            quantity: 1,
-            unit_price: 0,
+            quantity: "1",
+            unit_price: "0",
             unit_cost: 0,
           },
         ]
   );
 
-  const [deliveryFee, setDeliveryFee] = useState(0);
-  const [discount, setDiscount] = useState(0);
-  const [depositPercent, setDepositPercent] = useState(50);
+  const [deliveryFee, setDeliveryFee] = useState("0");
+  const [discount, setDiscount] = useState("0");
+  const [depositPercent, setDepositPercent] = useState("50");
   const [depositMethod, setDepositMethod] = useState<string>("Pix");
   const [depositPaid, setDepositPaid] = useState(true);
   const [balanceMethod, setBalanceMethod] = useState<string>("Pix");
@@ -127,9 +127,16 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
     return Math.max(0, eq.total_quantity - alreadyReserved);
   }
 
-  const subtotal = items.reduce((acc, i) => acc + i.quantity * i.unit_price, 0);
-  const totalAmount = Math.max(0, subtotal - discount + deliveryFee);
-  const depositAmount = Number(((totalAmount * depositPercent) / 100).toFixed(2));
+  const deliveryFeeNum = Math.max(0, Number(deliveryFee) || 0);
+  const discountNum = Math.max(0, Number(discount) || 0);
+  const depositPercentNum = Math.min(100, Math.max(0, Number(depositPercent) || 0));
+
+  const subtotal = items.reduce(
+    (acc, i) => acc + (Number(i.quantity) || 0) * (Number(i.unit_price) || 0),
+    0
+  );
+  const totalAmount = Math.max(0, subtotal - discountNum + deliveryFeeNum);
+  const depositAmount = Number(((totalAmount * depositPercentNum) / 100).toFixed(2));
   const balanceAmount = Number(Math.max(0, totalAmount - depositAmount).toFixed(2));
 
   function handleSelectCustomer(id: string) {
@@ -150,8 +157,8 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
       {
         equipment_id: first?.id ?? "",
         equipment_name: first?.name ?? "",
-        quantity: 1,
-        unit_price: Number(first?.rental_price ?? 0),
+        quantity: "1",
+        unit_price: String(Number(first?.rental_price ?? 0)),
         unit_cost: Number(first?.unit_cost ?? 0),
       },
     ]);
@@ -172,7 +179,7 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
     updateItem(index, {
       equipment_id: eq.id,
       equipment_name: eq.name,
-      unit_price: Number(eq.rental_price),
+      unit_price: String(Number(eq.rental_price)),
       unit_cost: Number(eq.unit_cost),
     });
   }
@@ -202,9 +209,9 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
         delivery_driver_id: deliveryDriverId || null,
         pickup_driver_id: pickupDriverId || deliveryDriverId || null,
         status,
-        discount,
-        delivery_fee: deliveryFee,
-        deposit_percent: depositPercent,
+        discount: discountNum,
+        delivery_fee: deliveryFeeNum,
+        deposit_percent: depositPercentNum,
         deposit_payment_method: depositMethod,
         deposit_paid: depositPaid,
         balance_payment_method: balanceMethod,
@@ -213,8 +220,8 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
         items: items.map((i) => ({
           equipment_id: i.equipment_id || null,
           equipment_name: i.equipment_name,
-          quantity: i.quantity,
-          unit_price: i.unit_price,
+          quantity: Math.max(1, Math.floor(Number(i.quantity) || 1)),
+          unit_price: Math.max(0, Number(i.unit_price) || 0),
           unit_cost: i.unit_cost,
         })),
       });
@@ -381,7 +388,8 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
           {items.map((item, idx) => {
             const avail = item.equipment_id ? getAvailableQty(item.equipment_id) : null;
             const eqObj = equipments.find((e) => e.id === item.equipment_id);
-            const overBooked = avail !== null && item.quantity > avail;
+            const qtyNum = Number(item.quantity) || 0;
+            const overBooked = avail !== null && qtyNum > avail;
 
             return (
               <div
@@ -462,8 +470,12 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
                     required
                     value={item.quantity}
                     onChange={(e) =>
-                      updateItem(idx, { quantity: Math.max(1, Number(e.target.value)) })
+                      updateItem(idx, { quantity: e.target.value })
                     }
+                    onBlur={(e) => {
+                      const val = Math.max(1, Math.floor(Number(e.target.value) || 1));
+                      updateItem(idx, { quantity: String(val) });
+                    }}
                     className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-sm bg-white"
                   />
                 </div>
@@ -479,8 +491,13 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
                     required
                     value={item.unit_price}
                     onChange={(e) =>
-                      updateItem(idx, { unit_price: Number(e.target.value) })
+                      updateItem(idx, { unit_price: e.target.value })
                     }
+                    onBlur={(e) => {
+                      if (e.target.value === "") {
+                        updateItem(idx, { unit_price: "0" });
+                      }
+                    }}
                     className="w-full px-2.5 py-2 rounded-xl border border-slate-300 text-sm bg-white"
                   />
                 </div>
@@ -488,7 +505,7 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
                 <div className="col-span-3 sm:col-span-2 text-right">
                   <div className="text-xs text-slate-500 mb-1">Subtotal</div>
                   <div className="py-2 text-sm font-semibold text-slate-900">
-                    {formatCurrency(item.quantity * item.unit_price)}
+                    {formatCurrency((Number(item.quantity) || 0) * (Number(item.unit_price) || 0))}
                   </div>
                 </div>
 
@@ -663,7 +680,10 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
               step="0.01"
               min={0}
               value={deliveryFee}
-              onChange={(e) => setDeliveryFee(Number(e.target.value))}
+              onChange={(e) => setDeliveryFee(e.target.value)}
+              onBlur={(e) => {
+                if (e.target.value === "") setDeliveryFee("0");
+              }}
               className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
             />
           </div>
@@ -676,7 +696,10 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
               step="0.01"
               min={0}
               value={discount}
-              onChange={(e) => setDiscount(Number(e.target.value))}
+              onChange={(e) => setDiscount(e.target.value)}
+              onBlur={(e) => {
+                if (e.target.value === "") setDiscount("0");
+              }}
               className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
             />
           </div>
@@ -689,7 +712,11 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
               min={0}
               max={100}
               value={depositPercent}
-              onChange={(e) => setDepositPercent(Number(e.target.value))}
+              onChange={(e) => setDepositPercent(e.target.value)}
+              onBlur={(e) => {
+                const clamped = Math.min(100, Math.max(0, Number(e.target.value) || 0));
+                setDepositPercent(String(clamped));
+              }}
               className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
             />
           </div>
@@ -699,7 +726,7 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-sm font-semibold text-slate-800">
-                Sinal da Reserva ({depositPercent}%)
+                Sinal da Reserva ({depositPercentNum}%)
               </span>
               <span className="text-lg font-bold text-indigo-700">
                 {formatCurrency(depositAmount)}
@@ -723,7 +750,7 @@ export function OrderForm({ customers, equipments, drivers }: OrderFormProps) {
                 onChange={(e) => setDepositPaid(e.target.checked)}
                 className="rounded border-slate-300 text-indigo-600"
               />
-              Sinal de {depositPercent}% já pago pelo cliente (entra no caixa)
+              Sinal de {depositPercentNum}% já pago pelo cliente (entra no caixa)
             </label>
           </div>
 
