@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import type { Company, ModuleKey, Profile } from "@/types/database";
@@ -18,7 +19,7 @@ export function hasModuleAccess(
   return Array.isArray(profile.modules) && profile.modules.includes(moduleKey);
 }
 
-export async function getAuthContext(): Promise<AuthContext | null> {
+export const getAuthContext = cache(async (): Promise<AuthContext | null> => {
   const supabase = await createClient();
   const {
     data: { user },
@@ -29,32 +30,33 @@ export async function getAuthContext(): Promise<AuthContext | null> {
     return null;
   }
 
-  const { data: profile } = await supabase
+  const { data: profileRow } = await supabase
     .from("profiles")
-    .select("*")
+    .select("*, company:companies(*)")
     .eq("id", user.id)
     .single();
 
-  if (!profile || !profile.active) {
+  if (!profileRow || !profileRow.active) {
     return null;
   }
 
-  const { data: company } = await supabase
-    .from("companies")
-    .select("*")
-    .eq("id", profile.company_id)
-    .single();
+  const rawCompany = Array.isArray(profileRow.company)
+    ? profileRow.company[0]
+    : profileRow.company;
 
-  if (!company || !company.active) {
+  if (!rawCompany || !rawCompany.active) {
     return null;
   }
+
+  const { company: _omit, ...profileFields } = profileRow;
+  void _omit;
 
   return {
     userId: user.id,
-    profile: profile as Profile,
-    company: company as Company,
+    profile: profileFields as Profile,
+    company: rawCompany as Company,
   };
-}
+});
 
 export async function requireAuth(): Promise<AuthContext> {
   const ctx = await getAuthContext();

@@ -10,7 +10,6 @@ import {
   Plus,
   MessageCircle,
   CalendarDays,
-  Sparkles,
 } from "lucide-react";
 import { requireModule } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
@@ -129,38 +128,6 @@ export default async function DashboardPage() {
           >
             <Plus className="w-4 h-4" />
             Lançar Pedido / Reserva
-          </Link>
-        </div>
-      </div>
-
-      {/* Banner Pontapé Inicial (Fluxo Rápido) */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex items-start sm:items-center gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-            <Sparkles className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="text-sm font-semibold text-slate-900">
-              Cliente entrou em contato? Comece lançando o pedido aqui
-            </div>
-            <div className="text-xs text-slate-500 mt-0.5">
-              1. Verifique o estoque livre na data • 2. Registre o sinal de 50% • 3. A entrega aparece automaticamente na agenda do entregador.
-            </div>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <Link
-            href="/equipamentos"
-            className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
-            Ver Catálogo
-          </Link>
-          <Link
-            href="/ordens/nova"
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Novo Pedido (Reserva)
           </Link>
         </div>
       </div>

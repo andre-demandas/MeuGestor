@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -18,6 +18,7 @@ import {
   Building2,
   Plus,
   CalendarClock,
+  Loader2,
 } from "lucide-react";
 import { logoutAction } from "@/app/actions/auth";
 import type { Company, ModuleKey, Profile } from "@/types/database";
@@ -104,6 +105,19 @@ interface AppShellProps {
 export function AppShell({ profile, company, children }: AppShellProps) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [navigatingTo, setNavigatingTo] = useState<string | null>(null);
+
+  useEffect(() => {
+    setNavigatingTo(null);
+  }, [pathname]);
+
+  function startNav(targetHref: string) {
+    const targetPath = targetHref.split("?")[0];
+    if (targetPath !== pathname) {
+      setNavigatingTo(targetPath);
+    }
+    setMobileOpen(false);
+  }
 
   const hasAccess = (key: ModuleKey) =>
     profile.role === "admin" ||
@@ -125,23 +139,30 @@ export function AppShell({ profile, company, children }: AppShellProps) {
       const active =
         pathname === item.href ||
         (item.href !== "/dashboard" && pathname.startsWith(item.href + "/"));
+      const isPendingTarget = navigatingTo === item.href;
+
       return (
         <Link
           key={item.key}
           href={item.href}
-          onClick={() => setMobileOpen(false)}
-          className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition ${
-            active
+          onClick={() => startNav(item.href)}
+          className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm transition ${
+            active || isPendingTarget
               ? "bg-indigo-50 text-indigo-700 font-semibold shadow-2xs"
               : "text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 font-medium"
           }`}
         >
-          <Icon
-            className={`w-4 h-4 shrink-0 ${
-              active ? "text-indigo-600" : "text-slate-400"
-            }`}
-          />
-          <span>{item.label}</span>
+          <span className="flex items-center gap-3 min-w-0">
+            <Icon
+              className={`w-4 h-4 shrink-0 ${
+                active || isPendingTarget ? "text-indigo-600" : "text-slate-400"
+              }`}
+            />
+            <span className="truncate">{item.label}</span>
+          </span>
+          {isPendingTarget && (
+            <Loader2 className="w-3.5 h-3.5 text-indigo-600 animate-spin shrink-0" />
+          )}
         </Link>
       );
     });
@@ -149,7 +170,11 @@ export function AppShell({ profile, company, children }: AppShellProps) {
   const sidebarContent = (
     <div className="flex flex-col h-full bg-white border-r border-slate-200/80 text-slate-700">
       <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-        <Link href="/dashboard" className="flex items-center gap-3">
+        <Link
+          href="/dashboard"
+          onClick={() => startNav("/dashboard")}
+          className="flex items-center gap-3"
+        >
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-indigo-600/20">
             <Truck className="w-5 h-5" />
           </div>
@@ -227,6 +252,13 @@ export function AppShell({ profile, company, children }: AppShellProps) {
 
   return (
     <div className="min-h-screen flex bg-[#F8FAFC]">
+      {/* Barra de progresso instantânea no topo durante transição de rota */}
+      {navigatingTo && (
+        <div className="fixed top-0 left-0 right-0 z-50 h-1 bg-indigo-100 overflow-hidden no-print">
+          <div className="h-full w-2/3 bg-gradient-to-r from-blue-600 via-indigo-600 to-emerald-500 animate-pulse rounded-r-full" />
+        </div>
+      )}
+
       {/* Sidebar Desktop */}
       <aside className="hidden lg:block w-64 shrink-0 fixed inset-y-0 left-0 z-30 no-print">
         {sidebarContent}
@@ -273,18 +305,28 @@ export function AppShell({ profile, company, children }: AppShellProps) {
             {hasAccess("routes") && (
               <Link
                 href="/rotas?modo=delivery&visao=semana"
+                onClick={() => startNav("/rotas")}
                 className="hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium transition"
               >
-                <CalendarClock className="w-3.5 h-3.5 text-indigo-600" />
+                {navigatingTo === "/rotas" ? (
+                  <Loader2 className="w-3.5 h-3.5 text-indigo-600 animate-spin" />
+                ) : (
+                  <CalendarClock className="w-3.5 h-3.5 text-indigo-600" />
+                )}
                 Agenda da Semana
               </Link>
             )}
             {canCreateOrder && (
               <Link
                 href="/ordens/nova"
+                onClick={() => startNav("/ordens/nova")}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm shadow-indigo-600/20 transition"
               >
-                <Plus className="w-4 h-4" />
+                {navigatingTo === "/ordens/nova" ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Plus className="w-4 h-4" />
+                )}
                 <span>Nova Reserva / OS</span>
               </Link>
             )}
